@@ -10,8 +10,6 @@ import { analyzePetImage } from '../services/iaServices';
 import { petService } from '../services/petService';
 import { PetReport } from '../types/pet';
 
-import { GEMINI_API_KEY } from '../config/apiConfig';
-
 export default function FormScreen() {
   const navigation = useNavigation<NavigationProps>();
   
@@ -32,48 +30,54 @@ export default function FormScreen() {
   const takePhoto = async () => {
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
     if (status !== 'granted') {
-      Alert.alert('Permiso denegado', 'Necesitamos acceso a la cámara.');
+      Alert.alert('Permiso denegado', 'Necesitamos acceso a la cámara para continuar.');
       return;
     }
 
-    const result = await ImagePicker.launchCameraAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      allowsEditing: true,
-      aspect: [4, 3],
-      quality: 0.7,
-      base64: true,
-    });
+    try {
+      const result = await ImagePicker.launchCameraAsync({
+        
+        mediaTypes: ImagePicker.MediaTypeOptions.Images, 
+        allowsEditing: true,
+        aspect: [4, 3],
+        quality: 0.7,
+        base64: true,
+      });
 
-    if (!result.canceled && result.assets[0]) {
-      setImageUri(result.assets[0].uri);
-      setImageBase64(result.assets[0].base64 || null);
-      
-      if (result.assets[0].base64) {
-        if (GEMINI_API_KEY === "TU_GEMINI_API_KEY_AQUI") {
-          Alert.alert('IA Desactivada', 'Configura tu GEMINI_API_KEY en apiConfig.ts para usar la descripción automática.');
-          return;
+      if (!result.canceled && result.assets[0]) {
+        setImageUri(result.assets[0].uri);
+        setImageBase64(result.assets[0].base64 || null);
+        
+        if (result.assets[0].base64) {
+          handleAiAnalysis(result.assets[0].base64);
+        } else {
+          Alert.alert('Advertencia', 'No se pudo procesar la imagen tomada.');
         }
-        handleAiAnalysis(result.assets[0].base64);
       }
+    } catch (error) {
+      Alert.alert('Error', 'Hubo un problema al abrir la cámara.');
     }
   };
 
-  const handleAiAnalysis = async (base64: string) => {
+   const handleAiAnalysis = async (base64: string) => {
     setIsAnalyzing(true);
     try {
+      // 🧠 ANÁLISIS CON IA DE ALTA PRECISIÓN
       const aiData = await analyzePetImage(base64);
+      
+      // ✅ LLENAMOS LOS CAMPOS CON DATOS SEGUROS
       setForm(prev => ({
         ...prev,
-        species: aiData.species,
-        breed: aiData.breed,
-        physicalState: aiData.physicalState,
+        species: aiData.species.trim(),
+        breed: aiData.breed.trim(),
+        physicalState: aiData.physicalState.trim(),
       }));
+
+      Alert.alert('✅ ¡Listo!', `Detectado: ${aiData.species} - ${aiData.breed}`);
+
     } catch (error: any) {
-      if (error.message === "LA_CLAVE_API_ES_INVALIDA") {
-        Alert.alert('Clave API Inválida', 'La clave de Gemini no es correcta. Por favor, revísala en src/config/apiConfig.ts\n\nDebes obtenerla en aistudio.google.com');
-      } else {
-        Alert.alert('Error IA', 'No se pudo analizar la imagen. Verifica tu conexión.');
-      }
+      console.error("Error:", error);
+      Alert.alert('⚠️ Información', 'No se detectaron detalles, puedes completar tú mismo.');
     } finally {
       setIsAnalyzing(false);
     }
@@ -82,30 +86,36 @@ export default function FormScreen() {
   const getLocation = async () => {
     const { status } = await Location.requestForegroundPermissionsAsync();
     if (status !== 'granted') {
-      Alert.alert('Permiso denegado', 'Necesitamos acceso a la ubicación.');
+      Alert.alert('Permiso denegado', 'Necesitamos acceso a tu ubicación para registrar el reporte.');
       return;
     }
 
-    const location = await Location.getCurrentPositionAsync({});
-    const geocode = await Location.reverseGeocodeAsync({
-      latitude: location.coords.latitude,
-      longitude: location.coords.longitude
-    });
-
-    if (geocode.length > 0) {
-      const place = geocode[0];
-      setForm(prev => ({
-        ...prev,
+    try {
+      const location = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+      const geocode = await Location.reverseGeocodeAsync({
         latitude: location.coords.latitude,
-        longitude: location.coords.longitude,
-        address: `${place.street || ''} ${place.streetNumber || ''}, ${place.city || ''}`.trim()
-      }));
+        longitude: location.coords.longitude
+      });
+
+      if (geocode.length > 0) {
+        const place = geocode[0];
+        const direccionCompleta = `${place.street || ''} ${place.streetNumber || ''}, ${place.city || ''}, ${place.region || ''}`.trim();
+        
+        setForm(prev => ({
+          ...prev,
+          latitude: location.coords.latitude,
+          longitude: location.coords.longitude,
+          address: direccionCompleta || "Ubicación aproximada registrada"
+        }));
+      }
+    } catch (error) {
+      Alert.alert('Error', 'No se pudo obtener tu ubicación.');
     }
   };
 
   const handleSave = async () => {
-    if (!form.species || !form.address || !imageUri) {
-      Alert.alert('Incompleto', 'Por favor completa especie, ubicación y foto.');
+    if (!form.species.trim() || !form.address.trim() || !imageUri) {
+      Alert.alert('⚠️ Faltan datos', 'Debes completar al menos: Especie, Ubicación y tomar una foto.');
       return;
     }
 
@@ -113,8 +123,8 @@ export default function FormScreen() {
     try {
       const newReport: PetReport = {
         species: form.species as any,
-        breed: form.breed,
-        physicalState: form.physicalState,
+        breed: form.breed || "Sin especificar",
+        physicalState: form.physicalState || "Sin descripción",
         latitude: form.latitude,
         longitude: form.longitude,
         address: form.address,
@@ -126,12 +136,12 @@ export default function FormScreen() {
       };
 
       await petService.addPet(newReport);
-      Alert.alert('¡Éxito!', 'Reporte guardado con éxito.', [
+      Alert.alert('✅ ¡Éxito!', 'Reporte guardado con éxito.', [
         { text: 'Ir al Inicio', onPress: () => navigation.navigate('Home') }
       ]);
     } catch (error) {
       console.error(error);
-      Alert.alert('Error', 'No se pudo guardar el reporte.');
+      Alert.alert('❌ Error', 'No se pudo guardar el reporte.');
     } finally {
       setIsSaving(false);
     }
@@ -149,15 +159,15 @@ export default function FormScreen() {
             </View>
           )}
 
-          <TouchableOpacity style={appStyles.buttonPrimary} onPress={takePhoto}>
+          <TouchableOpacity style={appStyles.buttonPrimary} onPress={takePhoto} disabled={isAnalyzing}>
             <Text style={appStyles.buttonText}>📸 Tomar Foto</Text>
           </TouchableOpacity>
         </View>
 
         {isAnalyzing && (
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginVertical: 10, backgroundColor: COLORS.white, padding: 12, borderRadius: 12 }}>
-            <ActivityIndicator color={COLORS.primary} style={{ marginRight: 8 }} />
-            <Text style={{ color: COLORS.primary, fontWeight: '700' }}>Gemini analizando imagen...</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginVertical: 10, backgroundColor: COLORS.white, padding: 12, borderRadius: 12, elevation: 2 }}>
+            <ActivityIndicator color={COLORS.primary} style={{ marginRight: 8 }} size="small" />
+            <Text style={{ color: COLORS.primary, fontWeight: '700' }}>🤖 Analizando imagen...</Text>
           </View>
         )}
 
@@ -170,6 +180,7 @@ export default function FormScreen() {
             placeholderTextColor={COLORS.textSecondary}
             value={form.species}
             onChangeText={(text) => setForm({...form, species: text})}
+            editable={!isAnalyzing}
           />
           <TextInput
             style={appStyles.input}
@@ -177,6 +188,7 @@ export default function FormScreen() {
             placeholderTextColor={COLORS.textSecondary}
             value={form.breed}
             onChangeText={(text) => setForm({...form, breed: text})}
+            editable={!isAnalyzing}
           />
           <TextInput
             style={[appStyles.input, { height: 100, textAlignVertical: 'top' }]}
@@ -185,6 +197,7 @@ export default function FormScreen() {
             value={form.physicalState}
             onChangeText={(text) => setForm({...form, physicalState: text})}
             multiline
+            editable={!isAnalyzing}
           />
         </View>
 
@@ -207,7 +220,7 @@ export default function FormScreen() {
         <TouchableOpacity 
           style={[appStyles.buttonPrimary, { marginTop: 20, marginBottom: 40 }]} 
           onPress={handleSave}
-          disabled={isSaving}
+          disabled={isSaving || isAnalyzing}
         >
           {isSaving ? <ActivityIndicator color={COLORS.white} /> : <Text style={appStyles.buttonText}>🚀 Publicar Reporte</Text>}
         </TouchableOpacity>
