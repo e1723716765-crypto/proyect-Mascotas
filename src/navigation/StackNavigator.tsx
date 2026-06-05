@@ -10,7 +10,7 @@ import StatsScreen from '../screens/StatsScreen';
 import DetailScreen from '../screens/DetailScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import ShelterScreen from '../screens/ShelterScreen';
-import PetAnalysisScreen from '../screens/PetAnalysisScreen';
+
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
